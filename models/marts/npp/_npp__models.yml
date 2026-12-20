@@ -1,0 +1,319 @@
+version: 2
+
+# Từ điển dữ liệu mart NHÀ PHÂN PHỐI (NPP). Quy ước chung (giống mart CSM):
+# - Mã (NPP, khách hàng, mặt hàng, NVBH…) đã chuẩn hoá: viết hoa, bỏ khoảng trắng hai đầu.
+# - period_from/period_to = ngày đầu/cuối tháng.
+# - Tiền giữ nguyên dấu ERP; qty không chứa tiền (dòng điều chỉnh ⇒ qty = 0, is_adjustment = 1).
+# - npp_code = mã NPP (source_code_npp.Code). Nối số NPP với doanh thu Casumina: dim_npp_source.csm_customer_code.
+# Lưu ý: dbt-doris chỉ tạo các cột được khai ở đây ⇒ thêm cột trong SQL thì phải khai thêm ở file này.
+# Thiết kế: docs/plan/NPP_datamart_design_2026-12-20.md
+
+models:
+  # ---------------------------------------------------------------- dimensions
+  - name: dim_npp_source
+    description: >
+      Danh mục nhà phân phối (NPP) + mã KH tương ứng trong ERP Casumina (csm_customer_code) và cơ cấu
+      quản lý vùng (ASM, AM, khu vực, địa bàn). Không gộp NPP: hai NPP có thể cùng một KH Casumina
+      (is_shared_csm_customer = 1) — khi nối doanh thu CSM theo KH phải gộp NPP trước.
+    columns:
+      - name: npp_code
+        description: Mã NPP (khoá; = SourceCode ở các bảng NPP khác).
+        tests: [not_null, unique]
+      - name: npp_name
+        description: Tên NPP.
+      - name: npp_short_name
+        description: Tên viết tắt của NPP (ShortName; có thể trống).
+      - name: csm_customer_code
+        description: Mã khách hàng của NPP trong ERP Casumina (CSMNCustomerNo); NULL = chưa gắn.
+      - name: csm_customer_name
+        description: Tên KH Casumina tương ứng.
+      - name: csm_customer_template_code
+        description: Mã nhóm KH Casumina 3 chữ số = cột vùng báo cáo B901b (221 OTO-MB1, 222 OTO-MB TT, 211 XK, 361 TP, 246/247 MB, 362/363 MĐ…).
+      - name: asm_code
+        description: Mã quản lý vùng (ASM) phụ trách NPP.
+      - name: am_code
+        description: Mã quản lý khu vực (AM) phụ trách NPP.
+      - name: area
+        description: Khu vực.
+      - name: territory
+        description: Địa bàn.
+      - name: is_mapped
+        description: 1 = đã có mã KH Casumina (CSMNCustomerNo), 0 = chưa gắn (20/12/2026 có 19 NPP).
+        tests:
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false
+      - name: is_csm_customer_found
+        description: 1 = mã KH Casumina có trong danh mục customer của CSM.
+      - name: csm_customer_npp_count
+        description: Số NPP cùng trỏ vào mã KH Casumina này.
+      - name: is_shared_csm_customer
+        description: 1 = KH Casumina này dùng chung cho nhiều NPP (vd DL09 & 052 → 246011; DL34 & 105 → 247005).
+
+  - name: dim_npp_customer
+    description: >
+      Khách hàng lẻ (điểm bán) của NPP — mỗi customer_code một dòng. Nguồn có mã lặp ⇒ giữ dòng
+      SystemDate mới nhất (hoà: RowID lớn nhất). Không lưu điện thoại / địa chỉ.
+    columns:
+      - name: customer_code
+        description: Mã KH lẻ (= mã NPP 2–5 ký tự + số thứ tự; vài mã rác không theo quy tắc).
+        tests: [not_null, unique]
+      - name: npp_code
+        description: >
+          Mã NPP suy ra từ prefix dài nhất của customer_code khớp một mã NPP (mã NPP dài 2–5 ký tự;
+          nguồn không có SourceCode); mã KH rác thì suy qua prefix của customer_template_code.
+          20/12/2026: suy được cho 90.093/90.093 mã.
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_npp_source')
+                field: npp_code
+              config:
+                severity: warn
+      - name: customer_name
+        description: Tên KH lẻ.
+      - name: customer_template_code
+        description: Mã nhóm KH của NPP (customer_template_npp).
+      - name: customer_template_name
+        description: Tên nhóm KH của NPP.
+      - name: responsibility_center
+        description: Trung tâm phụ trách của NPP (responsibility_center_npp).
+      - name: center_name
+        description: Tên trung tâm phụ trách.
+      - name: sales_person_code
+        description: NVBH phụ trách KH (→ dim_npp_sales_person cùng npp_code).
+      - name: system_date
+        description: Thời điểm ERP NPP ghi nhận dòng được chọn.
+      - name: source_row_count
+        description: Số dòng nguồn cùng mã KH (> 1 = nguồn lặp, đã gộp).
+
+  - name: dim_npp_sales_person
+    tests:
+      - unique_combination:
+          arguments:
+            columns: [npp_code, sales_person_code]
+    description: >
+      Nhân viên bán hàng (NVBH) của NPP. KHÔNG phải nhân viên Casumina — báo cáo lương CSM (B901d–g)
+      không lấy từ bảng này. Khoá (npp_code, sales_person_code).
+    columns:
+      - name: npp_code
+        description: Mã NPP.
+        tests: [not_null]
+      - name: sales_person_code
+        description: Mã NVBH.
+        tests: [not_null]
+      - name: sales_person_name
+        description: Tên NVBH.
+      - name: position_code
+        description: Chức danh (NULL khi ERP NPP chưa khai — 20/12/2026 có 321/969 NVBH).
+      - name: has_position
+        description: 1 = có chức danh.
+      - name: source_row_count
+        description: Số dòng nguồn cùng khoá (> 1 = nguồn lặp, đã gộp).
+
+  - name: dim_npp_campaign
+    description: >
+      Chương trình khuyến mãi QUÀ TẶNG của NPP (mua mặt hàng ⇒ tặng quà). Không chứa chiết khấu %
+      (LineDiscountPercent = 0 toàn bộ) — chiết khấu 10/12/29% không có trong nguồn NPP.
+    columns:
+      - name: campaign_row_id
+        description: RowID dòng nguồn (khoá).
+        tests: [not_null, unique]
+      - name: npp_code
+        description: Mã NPP áp dụng.
+      - name: campaign_code
+        description: Mã chương trình khuyến mãi.
+      - name: campaign_name
+        description: Tên chương trình.
+      - name: campaign_type
+        description: Loại CTKM theo mã ERP (0, 1 — nghĩa cần xác nhận với đối tác).
+      - name: starting_date
+        description: Ngày bắt đầu hiệu lực.
+      - name: ending_date
+        description: Ngày hết hiệu lực.
+      - name: item_code
+        description: Mặt hàng mua để được khuyến mãi (→ danh mục item CSM).
+      - name: line_discount_percent
+        description: '% chiết khấu dòng (hiện luôn 0).'
+      - name: gift_type
+        description: Loại quà tặng (GifType của ERP).
+      - name: gift_code
+        description: Mã quà tặng (GifCode).
+      - name: gift_qty
+        description: Số lượng quà tặng (GifQuantity).
+      - name: is_active_current_month
+        description: 1 = CTKM còn hiệu lực trong tháng hiện tại (tính lúc dựng mart).
+
+  # ---------------------------------------------------------------- facts
+  - name: fact_npp_sale_invoice
+    description: >
+      Doanh số NPP bán cho khách lẻ, từng dòng hoá đơn (RowID). Tiền giữ dấu ERP. Dòng điều chỉnh ghi
+      tiền vào số lượng ⇒ qty = 0, unit_price = NULL, is_adjustment = 1. Có từ 01/2026; tháng hiện tại
+      là số luỹ kế tới lần nạp gần nhất.
+    columns:
+      - name: row_id
+        description: RowID dòng nguồn (khoá).
+        tests: [not_null, unique]
+      - name: npp_code
+        description: Mã NPP bán (→ dim_npp_source).
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_npp_source')
+                field: npp_code
+              config:
+                severity: warn
+      - name: doc_type
+        description: Loại chứng từ theo mã ERP NPP.
+      - name: doc_no
+        description: Số chứng từ.
+      - name: period_from
+        description: Ngày đầu tháng ghi sổ.
+      - name: period_to
+        description: Ngày cuối tháng ghi sổ.
+      - name: posting_date
+        description: Ngày ghi sổ.
+      - name: customer_code
+        description: KH lẻ (→ dim_npp_customer).
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_npp_customer')
+                field: customer_code
+              config:
+                severity: warn
+      - name: product_code
+        description: Mặt hàng (mã chuẩn hoá — danh mục item CSM).
+      - name: sales_person_code
+        description: NVBH (SalesPersonCode; SalePersonCode chỉ dùng khi cột kia trống).
+      - name: responsibility_center
+        description: Trung tâm phụ trách của NPP.
+      - name: qty
+        description: Số lượng (0 ở dòng điều chỉnh tiền).
+      - name: amount
+        description: Thành tiền theo giá bán (Amount của ERP NPP).
+      - name: line_discount
+        description: Chiết khấu dòng.
+      - name: vat_base
+        description: Giá trị tính VAT (Amount − chiết khấu dòng).
+      - name: vat_amount
+        description: Tiền thuế VAT.
+      - name: unit_price
+        description: Đơn giá = amount / qty (NULL ở dòng điều chỉnh).
+      - name: is_adjustment
+        description: 1 = dòng điều chỉnh tiền (ERP ghi tiền vào cột số lượng).
+
+  - name: fact_npp_purchase_invoice
+    description: >
+      NPP mua vào (chủ yếu từ Casumina), từng dòng hoá đơn (RowID). amount = giá trị mua chưa VAT —
+      đối soát với doanh thu thuần CSM bán cho csm_customer_code (test assert_npp_purchase_reconciles_csm).
+    columns:
+      - name: row_id
+        description: RowID dòng nguồn (khoá).
+        tests: [not_null, unique]
+      - name: npp_code
+        description: Mã NPP mua (→ dim_npp_source).
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_npp_source')
+                field: npp_code
+              config:
+                severity: warn
+      - name: doc_no
+        description: Số chứng từ.
+      - name: period_from
+        description: Ngày đầu tháng ghi sổ.
+      - name: period_to
+        description: Ngày cuối tháng ghi sổ.
+      - name: posting_date
+        description: Ngày ghi sổ.
+      - name: vendor_code
+        description: Nhà cung cấp (mã trong ERP NPP).
+      - name: product_code
+        description: Mặt hàng (mã chuẩn hoá — danh mục item CSM).
+      - name: csm_customer_code
+        description: Mã KH của NPP trong ERP Casumina (từ dim_npp_source) — để đối soát mua NPP ↔ bán CSM.
+      - name: qty
+        description: Số lượng (0 ở dòng điều chỉnh tiền).
+      - name: amount
+        description: Giá trị mua chưa VAT.
+      - name: vat_amount
+        description: Tiền thuế VAT đầu vào.
+      - name: is_adjustment
+        description: 1 = dòng điều chỉnh tiền (ERP ghi tiền vào cột số lượng).
+
+  - name: fact_npp_kpi
+    tests:
+      - unique_combination:
+          arguments:
+            columns: [npp_code, sales_person_code, period_from, kpi_type]
+          config:
+            severity: warn
+    description: >
+      KPI nhân viên bán hàng NPP theo tháng × loại chỉ tiêu (nguồn kpi_npp): kế hoạch, thực hiện,
+      % hoàn thành. master_kpi_value = chỉ tiêu giao ở master_kpi_npp để đối chiếu (có chênh).
+      Chưa có tháng 12/2026.
+    columns:
+      - name: npp_code
+        description: Mã NPP.
+        tests: [not_null]
+      - name: sales_person_code
+        description: Mã NVBH (→ dim_npp_sales_person cùng npp_code).
+      - name: period_from
+        description: Ngày đầu tháng KPI.
+      - name: period_to
+        description: Ngày cuối tháng KPI.
+      - name: kpi_type
+        description: Mã loại chỉ tiêu KPI (KpiType 0–4).
+        tests:
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, 3, 4]
+                quote: false
+      - name: kpi_type_name
+        description: Tên loại chỉ tiêu (0 = Doanh số sell-in có VAT, 1 = Doanh số sell-out có VAT, 2 = Độ phủ, 3 = Đơn hàng, 4 = Điểm mới).
+      - name: planning_kpi
+        description: Chỉ tiêu kế hoạch (PlanningKpi).
+      - name: actual_kpi
+        description: Thực hiện (ActualKpi).
+      - name: percent_kpi
+        description: '% hoàn thành theo ERP (PercentKpi).'
+      - name: master_kpi_value
+        description: Chỉ tiêu giao ở master_kpi_npp (KpiValue) — đối chiếu.
+      - name: is_plan_mismatch
+        description: 1 = planning_kpi khác master_kpi_value (11/2026 có 40/560 dòng).
+
+  - name: fact_npp_coverage
+    tests:
+      - unique_combination:
+          arguments:
+            columns: [npp_code, route_code, visit_date, customer_code]
+          config:
+            severity: warn
+    description: >
+      Lịch tuyến bán hàng của NPP: mỗi dòng = một KH trên tuyến của NVBH vào một ngày. Độ phủ =
+      COUNT(DISTINCT customer_code); so với fact_npp_sale_invoice để tính tỉ lệ KH có đơn.
+    columns:
+      - name: npp_code
+        description: Mã NPP.
+        tests: [not_null]
+      - name: route_code
+        description: Mã tuyến (CoverageCode).
+      - name: visit_date
+        description: Ngày viếng thăm theo lịch tuyến (DateOfWeek của nguồn).
+      - name: customer_code
+        description: KH lẻ trên tuyến (→ dim_npp_customer).
+      - name: sales_person_code
+        description: NVBH chạy tuyến.
+      - name: period_from
+        description: Ngày đầu tháng của visit_date.
+      - name: period_to
+        description: Ngày cuối tháng của visit_date.
+      - name: route_name
+        description: Tên tuyến.
+      - name: route_segment
+        description: Phân đoạn tuyến (CoverageRoute) — một tuyến có thể tách nhiều phân đoạn theo KH.

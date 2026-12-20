@@ -19,10 +19,15 @@ models:
       # Chuẩn hoá mã/kiểu ngay trong câu lệnh mart — không sinh view trung gian
       # (role_transform chỉ ghi được raw/mart/ops; mart chỉ chứa bảng cho BI).
       +materialized: ephemeral
+      # ERP nhà phân phối (NPP) — cùng raw_stage, nạp từ 12/2026. Thiết kế: docs/plan/NPP_datamart_design_2026-12-20.md
+      # (materialized kế thừa ephemeral của nhóm staging; chỉ thêm tag để build --select tag:npp)
+      npp:
+        +tags: ["staging", "npp"]
     marts:
       +materialized: table
       +buckets: 1
-      # Mô tả tiếng Việt (models/marts/csm/_csm__models.yml) ghi vào COMMENT bảng/cột của Doris
+      # Mô tả tiếng Việt (models/marts/csm/_csm__models.yml, models/marts/npp/_npp__models.yml)
+      # ghi vào COMMENT bảng/cột của Doris
       # ⇒ SmartBI / AI / công cụ BI đọc được nghĩa từng cột ngay từ schema.
       +persist_docs:
         relation: true
@@ -30,6 +35,9 @@ models:
       # Doris 1 BE ⇒ 1 bản sao (fe.conf force_olap_table_replication_num=1)
       +properties:
         replication_num: "1"
+      # Mart NPP: chỉ thêm tag; materialized/persist_docs kế thừa nhóm marts
+      npp:
+        +tags: ["npp"]
 
 # Chống đọc dữ liệu dở dang: đối tác xoá + nạp lại tháng hiện tại mỗi ~18 phút.
 # Trước khi dựng: chờ nguồn yên ≥ csm_quiet_seconds; sau khi dựng: nguồn bị ghi trong lúc dựng ⇒ báo lỗi

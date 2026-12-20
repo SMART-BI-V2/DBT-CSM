@@ -1,0 +1,33 @@
+version: 2
+
+# ERP của NHÀ PHÂN PHỐI (NPP) — đối tác nạp vào cùng CSDL raw_stage với ERP Casumina (chỉ đọc).
+# Bảng `item` và `customer` dùng chung danh mục CSM ⇒ đọc qua source('csm', ...) — không khai lại ở đây.
+# Tên cột trong stg_npp__*.sql đã đối chiếu information_schema.columns trên Doris live 20/12/2026 —
+# bản đồ cột và các lệch đã sửa: docs/plan/NPP_datamart_design_2026-12-20.md §6.
+sources:
+  - name: npp
+    description: Bảng ERP các nhà phân phối Casumina do đối tác nạp vào Doris (CSDL raw_stage — vùng của đối tác, chỉ đọc).
+    schema: "{{ var('csm_source_schema') }}"
+    tables:
+      - name: source_code_npp
+        description: Danh mục NPP (223 dòng); CSMNCustomerNo = mã KH của NPP trong ERP Casumina.
+      - name: responsibility_center_npp
+        description: Trung tâm phụ trách của từng NPP (250 dòng / 219 NPP).
+      - name: customer_template_npp
+        description: Nhóm (mẫu) khách hàng của từng NPP (146 dòng / 137 NPP).
+      - name: customer_npp
+        description: Khách hàng lẻ của NPP (90.100 dòng, 90.093 CustomerNo — 7 dòng trùng).
+      - name: sale_person_npp
+        description: Nhân viên bán hàng (NVBH) của NPP — KHÔNG phải nhân viên Casumina (969 dòng).
+      - name: master_coverage_npp
+        description: Lịch tuyến viếng thăm khách hàng (tuyến × ngày × KH).
+      - name: master_kpi_npp
+        description: Chỉ tiêu KPI giao cho NVBH (KpiValue) — 2026-01..11.
+      - name: kpi_npp
+        description: KPI NVBH theo tháng (PlanningKpi / ActualKpi / PercentKpi) — 2026-01..11.
+      - name: sale_invoice_npp
+        description: Dòng hoá đơn NPP bán cho khách lẻ (từ 2026).
+      - name: purchase_invoice_npp
+        description: Dòng hoá đơn NPP mua vào (chủ yếu mua của Casumina; từ 2026).
+      - name: campaign_npp
+        description: Chương trình khuyến mãi quà tặng của NPP (GifType/GifCode/GifQuantity; LineDiscountPercent = 0).
