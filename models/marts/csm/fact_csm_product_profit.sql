@@ -14,8 +14,9 @@
 --                     + bonus_cost + debt_cost + manage_cost + sale_cost + sale_return_cost) − phần dư.
 --   Phần dư (0,2–1,2% doanh thu/tháng 2025–2026) chỉ ở hàng nội địa, là một tỷ lệ cố định trên doanh thu
 --   theo nhóm hàng (vd 2206xx 1,726%, 0407xx 0,402% ở T9/2026) — khoản chi phí ERP không xuất ra cột riêng.
---   ERP còn DiscountApportion (= DiscountAmount phân bổ lại, cùng tổng tháng — không cộng thêm) và
---   CostActualNoPrice (luôn 0): không đưa vào mart.
+--   ERP còn DiscountApportion (= DiscountAmount phân bổ lại, cùng tổng tháng — không cộng thêm): không đưa vào mart.
+--   [CSM-004 21/12] CostActualNoPrice (giá vốn hàng chưa có giá bán) đưa vào mart cột cost_actual_no_price
+--   theo yêu cầu BA để đối chiếu; ERP 2025–2026 luôn = 0 ⇒ gross_profit giữ nguyên định nghĩa.
 -- Các cột luong…party = 0 như bản cũ (nguồn không có chi tiết) — giữ để không vỡ model SmartBI cũ.
 with p as (
   select
@@ -35,7 +36,8 @@ with p as (
     CAST(sum(coalesce(`DebtCost`, 0)) AS DECIMAL(38,10)) as debt_cost,
     CAST(sum(coalesce(`ManageCost`, 0)) AS DECIMAL(38,10)) as manage_cost,
     CAST(sum(coalesce(`SaleCost`, 0)) AS DECIMAL(38,10)) as sale_cost,
-    CAST(sum(coalesce(`SaleReturnCost`, 0)) AS DECIMAL(38,10)) as sale_return_cost
+    CAST(sum(coalesce(`SaleReturnCost`, 0)) AS DECIMAL(38,10)) as sale_return_cost,
+    CAST(sum(coalesce(`CostActualNoPrice`, 0)) AS DECIMAL(38,10)) as cost_actual_no_price
   from {{ ref('stg_csm__manufacturer_profit') }}
   group by 1, 2, 3, 4, 5
 )
@@ -50,5 +52,6 @@ select
   discount_business, discount_paid,
   CAST(sale_actual - cost_actual - discount_amt - discount_business - discount_paid AS DECIMAL(38,10)) as gross_profit_after_discount,
   bonus_cost, sale_cost, manage_cost, debt_cost, sale_return_cost,
-  business_profit
+  business_profit,
+  cost_actual_no_price
 from p

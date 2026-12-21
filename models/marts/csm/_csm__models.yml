@@ -382,6 +382,11 @@ models:
         description: >
           Lãi kinh doanh theo ERP (BusinessProfit) = gross_profit − các chi phí trên − khoản ERP không xuất
           cột riêng (tỷ lệ cố định trên doanh thu theo nhóm hàng nội địa). Không phải lãi gộp.
+      - name: cost_actual_no_price
+        description: >
+          Giá vốn hàng chưa có giá bán (ERP CostActualNoPrice, VND) — giá vốn của hàng xuất chưa có giá
+          bán tại thời điểm khoá sổ. Theo dữ liệu ERP 2025–2026 cột này luôn = 0 (đã kiểm 21/12/2026),
+          nên chưa làm đổi lãi gộp; giữ để đối chiếu công thức của Casumina khi ERP phát sinh số.
 
   - name: fact_csm_sales
     description: >
