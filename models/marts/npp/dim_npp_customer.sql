@@ -6,6 +6,7 @@
 -- T001–06, AD001–50, XK001–05); 622 dòng mã KH rác (vd '1', '119') suy qua prefix của
 -- CustomerTemplateCode (= <mã NPP><2 số>). Kiểm 20/12/2026: suy ra được npp_code cho 90.093/90.093 mã
 -- (10 dòng prefix chồng lấn 3/4 ký tự — chấp nhận luật dài nhất, test relationships warn).
+-- Tên/chức danh NVBH phụ trách KH nằm ngay trên dòng (macro npp_sales_person_join — không có dim NVBH riêng).
 with src as (
   select `Code`
   from {{ ref('stg_npp__source_code') }}
@@ -49,9 +50,11 @@ select
   CAST(d.`ResponsibilityCenter` AS VARCHAR(64)) as responsibility_center,
   CAST(rc.`Name` AS VARCHAR(512)) as center_name,
   CAST(d.`SalesPersonCode` AS VARCHAR(64)) as sales_person_code,
+  {{ npp_sales_person_cols() }},
   CAST(d.`SystemDate` AS DATETIME) as system_date,
   CAST(d.n_src AS INT) as source_row_count
 from derived d
 left join rc on rc.`SourceCode` = d.`NppPrefix` and rc.`Code` = d.`ResponsibilityCenter`
 left join tpl on tpl.`SourceCode` = d.`NppPrefix` and tpl.`Code` = d.`CustomerTemplateCode`
+{{ npp_sales_person_join('d.`NppPrefix`', 'd.`SalesPersonCode`') }}
 where d.rn = 1

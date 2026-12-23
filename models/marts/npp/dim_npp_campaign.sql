@@ -1,8 +1,10 @@
 {{ config(duplicate_key=['campaign_row_id'], distributed_by=['campaign_row_id']) }}
 
--- Chương trình khuyến mãi QUÀ TẶNG của NPP (mua mặt hàng item_code ⇒ tặng gift_qty × gift_code).
--- LineDiscountPercent = 0 trên toàn bộ dữ liệu (20/12/2026) ⇒ bảng này KHÔNG chứa chiết khấu 10/12/29%.
--- Một dòng nguồn = một dòng (RowID); một CTKM (campaign_code) có thể có nhiều dòng mặt hàng.
+-- Danh mục CTKM của NPP theo (chương trình × mặt hàng áp dụng): một dòng nguồn = một dòng (RowID), một
+-- CTKM (campaign_code) có thể có nhiều dòng mặt hàng. LineDiscountPercent = 0 trên toàn bộ dữ liệu
+-- (23/12/2026) ⇒ danh mục KHÔNG ghi % chiết khấu. Số tiền nằm trên hoá đơn bán: ERP NPP gắn CampaignNo
+-- trên từng dòng (fact_npp_sale_invoice.campaign_no) — dòng điều chỉnh CKTM (amount âm) và dòng hàng
+-- tặng amount 0; campaign_name/type ở fact tra bảng này theo campaign_code.
 select
   CAST(`RowID` AS VARCHAR(64)) as campaign_row_id,
   CAST(`SourceCode` AS VARCHAR(64)) as npp_code,

@@ -82,46 +82,33 @@ models:
       - name: center_name
         description: Tên trung tâm phụ trách.
       - name: sales_person_code
-        description: NVBH phụ trách KH (→ dim_npp_sales_person cùng npp_code).
+        description: Mã NVBH phụ trách KH.
+      - name: sales_person_name
+        description: >
+          Tên NVBH phụ trách KH (nằm ngay trên dòng — không có dim NVBH riêng). Một NVBH có thể làm cho
+          nhiều NPP: ưu tiên dòng đăng ký cùng NPP, NPP chưa đăng ký mã thì lấy dòng gần nhất của mã.
+      - name: sales_person_position_code
+        description: Mã chức danh NVBH (PositionCode của ERP NPP — là MÃ, chưa có bảng tên chức danh).
       - name: system_date
         description: Thời điểm ERP NPP ghi nhận dòng được chọn.
       - name: source_row_count
         description: Số dòng nguồn cùng mã KH (> 1 = nguồn lặp, đã gộp).
 
-  - name: dim_npp_sales_person
-    tests:
-      - unique_combination:
-          arguments:
-            columns: [npp_code, sales_person_code]
-    description: >
-      Nhân viên bán hàng (NVBH) của NPP. KHÔNG phải nhân viên Casumina — báo cáo lương CSM (B901d–g)
-      không lấy từ bảng này. Khoá (npp_code, sales_person_code).
-    columns:
-      - name: npp_code
-        description: Mã NPP.
-        tests: [not_null]
-      - name: sales_person_code
-        description: Mã NVBH.
-        tests: [not_null]
-      - name: sales_person_name
-        description: Tên NVBH.
-      - name: position_code
-        description: Chức danh (NULL khi ERP NPP chưa khai — 20/12/2026 có 321/969 NVBH).
-      - name: has_position
-        description: 1 = có chức danh.
-      - name: source_row_count
-        description: Số dòng nguồn cùng khoá (> 1 = nguồn lặp, đã gộp).
-
   - name: dim_npp_campaign
     description: >
-      Chương trình khuyến mãi QUÀ TẶNG của NPP (mua mặt hàng ⇒ tặng quà). Không chứa chiết khấu %
-      (LineDiscountPercent = 0 toàn bộ) — chiết khấu 10/12/29% không có trong nguồn NPP.
+      Danh mục CTKM của NPP theo (chương trình × mặt hàng áp dụng): 894 dòng / 115 chương trình
+      (CampaignType 0: 1 chương trình; 1: 114 chương trình), mỗi dòng có một mã ghi nhận kèm (GifCode).
+      Danh mục KHÔNG ghi % chiết khấu (LineDiscountPercent = 0 toàn bộ). Số tiền nằm trên hoá đơn bán:
+      dòng gắn mã CTKM (fact_npp_sale_invoice.campaign_no) là dòng điều chỉnh CKTM (amount âm) hoặc dòng
+      hàng tặng amount 0 ⇒ CKTM theo chương trình lấy từ fact, không lấy từ danh mục này.
     columns:
       - name: campaign_row_id
         description: RowID dòng nguồn (khoá).
         tests: [not_null, unique]
       - name: npp_code
-        description: Mã NPP áp dụng.
+        description: >
+          Mã NPP ghi trong danh mục CTKM (SourceCode của nguồn); 494/894 dòng để trống (23/12/2026) —
+          nghĩa của dòng trống chưa được đối tác xác nhận.
       - name: campaign_code
         description: Mã chương trình khuyến mãi.
       - name: campaign_name
@@ -166,7 +153,11 @@ models:
               config:
                 severity: warn
       - name: doc_type
-        description: Loại chứng từ theo mã ERP NPP.
+        description: >
+          Loại chứng từ theo mã ERP NPP. Đo trên nguồn 23/12/2026: 0 = hoá đơn bán (188.574 dòng; gồm
+          65 dòng âm số lượng thật và 160 dòng điều chỉnh có mã CTKM); 4 = dòng hàng tặng kèm CTKM
+          (1.259 dòng, amount 0, SL thật); 12 = điều chỉnh CKTM có mã CTKM (73.731 dòng, amount âm,
+          mã hàng 9900xx).
       - name: doc_no
         description: Số chứng từ.
       - name: period_from
@@ -186,8 +177,24 @@ models:
                 severity: warn
       - name: product_code
         description: Mặt hàng (mã chuẩn hoá — danh mục item CSM).
+      - name: campaign_no
+        description: >
+          Mã CTKM ERP NPP gắn trên dòng bán (CampaignNo của nguồn; NULL = không thuộc CTKM). Kiểm
+          23/12/2026: 75.127/263.564 dòng có mã, 97 chương trình; 73.891 dòng trong đó là điều chỉnh
+          CKTM (amount âm) ⇒ CKTM theo chương trình = -SUM(amount) GROUP BY campaign_no; 1.236 dòng
+          amount 0 là hàng tặng kèm CTKM.
+      - name: campaign_name
+        description: Tên CTKM (tra dim_npp_campaign theo campaign_code; mỗi mã chỉ có một tên).
+      - name: campaign_type
+        description: Loại CTKM theo mã ERP (0, 1 — nghĩa cần xác nhận với đối tác).
       - name: sales_person_code
         description: NVBH (SalesPersonCode; SalePersonCode chỉ dùng khi cột kia trống).
+      - name: sales_person_name
+        description: >
+          Tên NVBH nằm ngay trên dòng (không có dim NVBH riêng). Một NVBH có thể làm cho nhiều NPP: ưu
+          tiên dòng đăng ký cùng npp_code của dòng, NPP chưa đăng ký mã thì lấy dòng gần nhất của mã.
+      - name: sales_person_position_code
+        description: Mã chức danh NVBH (PositionCode của ERP NPP — là MÃ; NULL khi chưa khai).
       - name: responsibility_center
         description: Trung tâm phụ trách của NPP.
       - name: qty
@@ -262,11 +269,17 @@ models:
         description: Mã NPP.
         tests: [not_null]
       - name: sales_person_code
-        description: Mã NVBH (→ dim_npp_sales_person cùng npp_code).
+        description: Mã NVBH.
       - name: period_from
         description: Ngày đầu tháng KPI.
       - name: period_to
         description: Ngày cuối tháng KPI.
+      - name: sales_person_name
+        description: >
+          Tên NVBH nằm ngay trên dòng (không có dim NVBH riêng): lấy SalesPersonName của chính dòng
+          nguồn kpi_npp, dòng thiếu thì tra danh mục NVBH (ưu tiên dòng đăng ký cùng npp_code).
+      - name: sales_person_position_code
+        description: Mã chức danh NVBH (SalesPersonRegency của dòng nguồn, thiếu thì tra danh mục NVBH).
       - name: kpi_type
         description: Mã loại chỉ tiêu KPI (KpiType 0–4).
         tests:
@@ -309,6 +322,10 @@ models:
         description: KH lẻ trên tuyến (→ dim_npp_customer).
       - name: sales_person_code
         description: NVBH chạy tuyến.
+      - name: sales_person_name
+        description: Tên NVBH chạy tuyến (nằm ngay trên dòng — không có dim NVBH riêng).
+      - name: sales_person_position_code
+        description: Mã chức danh NVBH (PositionCode của ERP NPP — là MÃ; NULL khi chưa khai).
       - name: period_from
         description: Ngày đầu tháng của visit_date.
       - name: period_to
