@@ -29,7 +29,7 @@ Tài liệu này dùng để **tái tạo (hoặc tạo mới) từng báo cáo 
 
 1. **Nhận diện bố cục theo nhãn trong chính file đang dựng**, không cố định vị trí cột/dòng. Bố cục đổi giữa các kỳ: kỳ 12/2026 B101 chèn cột "Địa chỉ" tại C làm các cột số dịch phải 1 (parser cũ đọc sai); B901 đổi 24 → 26 cột vùng và đổi danh sách mã nhóm; số nhóm sản phẩm 20 → 17.
 2. **Khóa cột vùng họ B901 bằng dòng mã ngay dưới nhãn** (hàng 10), không theo nhãn (nhãn bị cắt như `OTO - LR Cso`) và không theo vị trí. Một cột có thể gồm **nhiều mã nhóm cách nhau dấu phẩy** (vd cột `AA` "Khác" = `011,041,051,061,071,081,233,272,276,311,333`; cột `U` = `282,283`).
-3. **Đơn vị**: B901–B901e ghi theo **1000 VND** (dòng "Doanh thu" 171.240.781,817 = 171,24 tỷ VND; nhưng dòng sản phẩm của B901/B901c là **số lượng**). B901f/B901g dùng **VND**. Khi so với mart nhớ ×1000 / ×1.
+3. **Đơn vị**: B901–B901e ghi theo **1000 VND** (dòng "Doanh thu" 171.240.781,817 = 171,24 tỷ VND; dòng sản phẩm của **B901/B901c là số lượng**, của **B901a/B901b là tiền** ngàn đồng). B901f/B901g dùng **VND**. Khi so với mart nhớ ×1000 / ×1.
 4. **CKTM là dòng giả lập mã hàng 290001/290011**: số lượng = chính là tiền VND, đơn giá −1, `DocumentType = '12'` (amount âm). Mọi báo cáo có cột "Trị giá CKTM"/"Chiết khấu thương mại" lấy từ các dòng này.
 5. **Dòng tổng cộng dồn, không phải tổng con**: B321 "Cộng khách hàng" (lũy kế từng khách, chỉ dòng "Tổng cộng" cuối = tổng); B105 cột "TT đến ngày" trên dòng "Tổng theo nhóm".
 6. **Số lưu dạng TEXT với dấu phẩy thập phân** ở B315 (vd `'2252230206,00'`). Bộ parse bỏ dấu phẩy kiểu `clean_number` sẽ đọc ×100. Phải xử lý dấu phẩy thập phân kiểu châu Âu.
@@ -72,35 +72,40 @@ Ký hiệu: `s` = `mart.fact_csm_sales` (grain = dòng hoá đơn, có `posting_
 - **Doanh thu chưa trừ CK** (cột "Trị giá bán" B303/B304, dòng "Doanh thu" B901b) = `SUM(s.sales_gross)` — chính là công thức khách hàng chốt ngày 30/10/2026.
 - **CK thường** (cột "Trị giá Chiết khấu" B303, dòng "Chiết khấu" B901a) = `SUM(s.line_discount)` — CK 10/12/29% nằm trên từng dòng hàng.
 - **CKTM** (cột "Trị giá CKTM" B303, dòng "Chiết khấu thương mại" B901a) = `SUM(s.trade_discount)` — mart đã để số dương; trong ERP là các dòng `doc_type = '12'` (mã 290001/290011, amount âm).
-- **Trị giá hoá đơn** (cột F) = C − D − E; **Thuế VAT** (cột G) = `SUM(s.vat_amount)`; **Tổng cộng** (cột H) = F + G.
-- Mốc kiểm chứng nhóm KH `221` (01–17/12/2026): C = 2.992.262.019 · D = 299.226.272 · E = 740.031.813 · F = 1.953.003.934 · G = 215.442.859,16 · H = 2.908.478.606,16. Riêng F của nhóm này phải **bằng đúng** ô H32 của B201 (tổng doanh số VAT 8%) — neo đối chéo ngang.
+- **Trị giá hoá đơn** (cột F B303/B304) = C − D — bản in **KHÔNG trừ CKTM** ở cột này (CKTM chỉ hiện ở cột E); khớp xu: F84 = 2.693.035.747 = 2.992.262.019 − 299.226.272.
+- **Thuế VAT** (cột G B303/B304) = `SUM(s.vat_amount) + 8% × E` — bản in tính thuế trên trị giá **chưa trừ CKTM**, còn ERP VATAmount tính trên giá đã trừ ⇒ phải cộng thêm 8% của CKTM. Chốt khớp xu 2 cấp: cả file 156.240.314,12 + 59.202.545,04 = 215.442.859,16 = G84; riêng khách 220098: 4.742.303,16 + 49.135.737,52 = 53.878.040,68 = G36.
+- **Tổng cộng** (cột H) = F + G (H84 = 2.908.478.606,16 ✓).
+- Mốc kiểm chứng nhóm KH `221` (01–17/12/2026): C = 2.992.262.019 · D = 299.226.272 · E = 740.031.813 · F = 2.693.035.747 · G = 215.442.859,16 · H = 2.908.478.606,16. Neo đối chéo ngang: **F − E = 1.953.003.934 phải bằng đúng ô H32 của B201** (B201 đã net CKTM, B303 chưa).
 
 ### 4.1 B901 / B901a / B901b / B901c — pivot vùng × dòng doanh thu
 
 Bố cục: hàng 9 = nhãn vùng (26 cột), hàng 10 = dòng mã nhóm KH, từ hàng 11 là các dòng dữ liệu ("Doanh thu", nhóm sản phẩm "Lốp Xe máy", "Lốp Công nghiệp", … có xen dòng xí nghiệp như "XN Hóc Môn" bằng đúng số nhóm tương ứng). Khác nhau giữa 4 bản:
 
-| Bản | Dòng "Doanh thu" là | Ghi chú |
-|---|---|---|
-| B901b | **chưa trừ CK** (= `SUM(sales_gross)`) | Có ghi chú "doanh thu chưa trừ chiết khấu" |
-| B901 | đã trừ CK thương mại | B901 = B901b − CK (kiểm: 179.994.691.058 − 8.753.909.254 = 171.240.781.804 ≈ ô B11 ×1000) |
-| B901a | khung B901 + 2 dòng riêng "Chiết khấu", "Chiết khấu thương mại" | Nhãn dòng 11 ghi "Trừ CK+CKTM" nhưng giá trị thực = gross − CK (nhãn lệch, đã kiểm) |
-| B901c | như B901 (bản phân loại VAT chi tiết) | khác B901 ở map nhóm `Q10 = 223` (bản khác), `T10 = 224` |
+| Bản | Hàng 11 "Doanh thu" là | Dòng sản phẩm (hàng 12+) | Ghi chú |
+|---|---|---|---|
+| B901b | **chưa trừ CK** = `SUM(sales_gross)` (179.994.691.058) | **TIỀN** ngàn đồng (Lốp Xe máy 30.524.443) | Có ghi chú "doanh thu chưa trừ chiết khấu" |
+| B901 | **gross − CK** = 171.240.781.817 (kiểm: 179.994.691.058 − 8.753.909.254 ≈ ô B11 ×1000) | **SỐ LƯỢNG** (Lốp Xe máy 128.795 chiếc — khớp B901f) + xen dòng xí nghiệp cùng số nhóm | |
+| B901a | gross − CK (nhãn "(Trừ CK+CKTM)" **sai** — thực chỉ trừ CK thường) | **TIỀN** (Lốp Xe máy 29.096.652) + 2 dòng riêng "Chiết khấu" (hàng 12) = CK thường, "Chiết khấu thương mại" (hàng 13) = CKTM | **KHÔNG có dòng thuế/Tổng cộng** |
+| B901c | gross − CK (171.240.781.817) | **SỐ LƯỢNG** + xen dòng xí nghiệp | khác B901 ở map nhóm `Q10 = 223` (bản khác), `T10 = 224` |
+
+Khỏi cột thuế: **không bản nào trong họ B901 in dòng thuế** (chữ "theo VAT" chỉ nói doanh thu đo theo bases VAT).
 
 SQL nền (xuất theo nhóm KH, rồi pivot sang cột vùng):
 
 ```sql
 select c.customer_template_code            as nhom_kh,
-       sum(s.sales_gross)                  as dt_chua_tru_ck,     -- B901b
-       sum(s.line_discount)                as ck_thuong_mai,      -- B901a dòng "Chiết khấu"
-       sum(s.trade_discount)               as cktm,               -- B901a dòng "Chiết khấu thương mại"
-       sum(s.vat_amount)                   as thue
+       sum(s.sales_gross)                  as dt_chua_tru_ck,     -- B901b hàng 11
+       sum(s.sales_gross) - sum(s.line_discount)
+                                           as dt_da_tru_ck,       -- B901/B901a/B901c hàng 11
+       sum(s.line_discount)                as ck_thuong_mai,      -- B901a hàng 12 "Chiết khấu"
+       sum(s.trade_discount)               as cktm                -- B901a hàng 13 "Chiết khấu thương mại"
 from mart.fact_csm_sales s
 join mart.dim_csm_customer c on c.customer_code = s.customer_code
 where s.posting_date between '2026-12-01' and '2026-12-17'    -- mốc in; tháng đủ thì để 31/12
 group by 1 order by 1;
 ```
 
-Dòng sản phẩm: thêm điều kiện nhóm SP theo `dim_csm_product`/`item` (nhóm "Lốp Xe máy", "Lốp Công nghiệp", "Lốp Xe đạp", …); dòng xí nghiệp dùng `dim_csm_product_factory` (factory_code: `02` Đồng Nai, `03` Hóc Môn, `06` Radial, `07` Bình Lợi, `08` Radial 2). Chia 1000 khi ghi vào file (ĐVT ngàn đồng).
+Dòng sản phẩm: thêm điều kiện nhóm SP theo `dim_csm_product`/`item` (nhóm "Lốp Xe máy", "Lốp Công nghiệp", "Lốp Xe đạp", …) — B901/B901c dùng `SUM(s.qty)` (số lượng), B901a/B901b dùng tiền cùng cơ sở hàng 11; dòng xí nghiệp dùng `dim_csm_product_factory` (factory_code: `02` Đồng Nai, `03` Hóc Môn, `06` Radial, `07` Bình Lợi, `08` Radial 2). Cột tiền chia 1000 khi ghi vào file (ĐVT ngàn đồng).
 
 ### 4.2 B303 / B303a / B303r / B303s / B304 — doanh số theo sản phẩm
 
@@ -113,11 +118,16 @@ select p.product_group_name            as ten_sp,
        sum(s.qty)                       as so_luong,
        sum(s.sales_gross)               as tri_gia_ban,         -- C
        sum(s.line_discount)             as ck,                  -- D
-       sum(s.trade_discount)            as cktm,                -- E (B304: E = D/C)
+       sum(s.trade_discount)            as cktm,                -- E (B304: cột Tỷ lệ = E/C)
        sum(s.sales_gross) - sum(s.line_discount)
-         - sum(s.trade_discount)        as tri_gia_hoa_don,     -- F
-       sum(s.vat_amount)                as thue_vat,            -- G  (H = F + G tính khi đổ file)
-       sum(s.trade_discount) / nullif(sum(s.sales_gross), 0) as ty_le   -- chỉ B304 (cột E)
+                                        as tri_gia_hoa_don,     -- F (bản in KHÔNG trừ CKTM)
+       sum(s.vat_amount)
+         + round(sum(s.trade_discount) * 0.08, 2)
+                                        as thue_vat,            -- G = thuế chưa trừ CKTM
+       sum(s.sales_gross) - sum(s.line_discount)
+         + sum(s.vat_amount)
+         + round(sum(s.trade_discount) * 0.08, 2)
+                                        as tong_cong            -- H = F + G
 from mart.fact_csm_sales s
 join mart.dim_csm_customer c on c.customer_code = s.customer_code
 join mart.dim_csm_product  p on p.product_code  = s.product_code
@@ -125,6 +135,8 @@ where s.posting_date between '2026-12-01' and '2026-12-17'
   and c.customer_template_code = '221'
 group by 1;
 ```
+
+Dòng "Cộng hàng bán:" / "Cộng hàng bảo hành:" trong bản in là tổng con **theo từng khách hàng** (nhãn chiếm 2 ô A+B, ô B chứa mã KH) — nhóm SP chỉ là dòng chi tiết bên trong; thuế G tính trên tổng cấp khách (công thức G ở trên áp cho đúng cấp tổng, không cộng dồn sai bậc).
 
 Cột "Công nợ" của B304 = dư nợ cuối kỳ của nhóm KH từ `fact_csm_customer_balance`.
 
@@ -263,7 +275,7 @@ group by s.product_code, c.customer_code;
 ## 5. Bắt buộc đối soát trước khi gửi (theo thứ tự)
 
 1. **Trong file**: tổng "Tổng Cộng" = Σ "Cộng hàng bán"/"Cộng khách hàng"/"Tổng theo nhóm" tương ứng; tổng từng cột C→H khớp nhau (mỗi ô tổng phải bằng tổng section — kỳ 12/2026 cả 6 cột B303 khớp 0,00 đồng).
-2. **Ngang giữa các báo cáo** (neo số kỳ 12/2026): B303(F) ⇄ B201(H32) = 1.953.003.934 · B303 ⇄ B901b cùng nhóm KH · B901d ⇄ B901e từng ô · B901 ⇄ B901b − CK · B321(tổng CK nhóm 222) ⇄ B901a dòng "Chiết khấu thương mại" cột tương ứng.
+2. **Ngang giữa các báo cáo** (neo số kỳ 12/2026): B303(**F − E**) ⇄ B201(H32) = 1.953.003.934 (B303 không trừ CKTM ở F; B201 đã net) · B303 ⇄ B901b cùng nhóm KH · B901d ⇄ B901e từng ô · B901 ⇄ B901b − CK · B321(tổng CK nhóm 222) ⇄ B901a dòng "Chiết khấu thương mại" cột tương ứng.
 3. **Vertical vs mart**: tổng SQL = tổng file, chênh ≤ 1 VND (trừ lệch thời điểm in — mục 2.9).
 4. **Đơn vị**: mọi giá trị B901–B901e ×1000; dòng SL của B901/B901c, B901f(hàng 12+) KHÔNG ×1000.
 
