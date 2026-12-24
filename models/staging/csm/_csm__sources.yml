@@ -33,5 +33,6 @@ sources:
       - name: customer_balance
       - name: balance_account
       - name: company_profit
+      - name: smart_qrcode_entry
       # business_planning / business_planning_actual: chưa có trong raw_stage
       # ⇒ đọc qua macro csm_source_or_empty (xem stg_csm__business_planning*.sql).

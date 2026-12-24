@@ -1081,3 +1081,27 @@ models:
         description: "Tiêu thụ kế hoạch — nội địa (chiếc với dòng nhóm; triệu đồng với dòng giá trị/doanh thu)."
       - name: ending_stock
         description: "Tồn cuối kỳ kế hoạch (chiếc với dòng nhóm; triệu đồng với dòng giá trị/doanh thu)."
+
+  # ---------------------------------------------------------------- chuyển nguyên trạng từ raw_stage
+  - name: smart_qrcode_entry
+    description: "Bản sao nguyên trạng của raw_stage.smart_qrcode_entry (bút toán quét mã QR): giữ nguyên cấu trúc và dữ liệu, không chuẩn hoá. Một QRCode có thể xuất hiện ở nhiều dòng."
+    columns:
+      - name: RowID
+        description: "Khoá dòng của nguồn."
+        tests: [not_null, unique]
+      - name: DocumentNo
+      - name: DocumentType
+      - name: ItemNo
+      - name: QRCode
+      - name: SourceCode
+      - name: LocationCode
+      - name: WorkShiftCode
+      - name: WorkCenter
+      - name: MachineCode
+      - name: ConveyorCode
+      - name: EmployeeNo
+      - name: EmployeeName
+      - name: Kind
+      - name: PostingDate
+      - name: PostingTime
+      - name: SystemDate
